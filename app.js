@@ -296,6 +296,7 @@ function etiquetas(e) {
   if (e.vertice) h += `<span class="tag v">Vértice ${e.vertice.replace('v', 'vol.')}${e.extra ? ' · extra' : ''}</span>`;
   if (e.propio === 'jr') h += '<span class="tag v">John Romita · tuyo</span>';
   h += tagPaquete(e.c);
+  if ((MARCA.retapado || {})[e.c]) h += `<span class="tag p" title="${esc(MARCA.retapado[e.c])}">retapado</span>`;
   if (e.grupos.includes('familia') && !e.grupos.includes('principal')) h += '<span class="tag f">familia</span>';
   if (e.grupos.includes('apariciones') && !e.grupos.includes('principal') && !e.grupos.includes('familia')) h += '<span class="tag a">aparición</span>';
   if (e.grupos.includes('espanol')) h += '<span class="tag e">hecho en España</span>';
