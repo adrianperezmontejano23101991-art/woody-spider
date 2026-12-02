@@ -354,7 +354,9 @@ function pintar() {
       // búsqueda, «Me falta» o «Lo tengo»: lista seguida por la fecha en que salieron en España
       grid.className = 'grid';
       if (st.formato === 'esp') {
-        const todos = [...esps, ...extrasV1].sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
+        const ks = new Set(base.map(u => u.k));
+        // todos los comics espanoles que traen estos numeros, tambien las reediciones (Bruguera, Forum...)
+        const todos = Object.values(ESP).filter(e => (e.todo || []).some(k => ks.has(k))).sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
         const vis = todos.filter(e => pasaEstado(tengo(e.c)));
         total = todos.length; hechos = todos.filter(e => tengo(e.c)).length;
         const parte = vis.slice(0, st.limite); mostrados = parte.length;
@@ -425,7 +427,9 @@ function pintar() {
     $('#contador').textContent = `${x.t}: tienes ${hechos} de ${total} · te faltan ${total - hechos}` + (x.completa ? '' : ' (solo los números con Spider-Man)');
     $('#mas').hidden = vis.length <= st.limite;
   } else if (st.vista === 'esp' || todoFecha) {
-    base = Object.values(ESP).filter(e => ((e.usa.length && (st.grupo === 'todo' || e.usa.some(k => enGrupo(USA_POR[k])))) || ((e.vertice || e.propio) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
+    // todos los comics espanoles del catalogo, tambien las reediciones (Bruguera, Forum...) que no estrenan ningun numero
+    const delGrupo = e => [...e.usa, ...(e.todo || [])].some(k => USA_POR[k] && enGrupo(USA_POR[k]));
+    base = Object.values(ESP).filter(e => (delGrupo(e) || ((e.vertice || e.propio || e.grupos.includes('coleccion')) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
     total = base.length; hechos = base.filter(cubiertoE).length;
     const nOtra = base.filter(otraEd).length;
     const vis = base.filter(e => pasaEstado(cubiertoE(e)));
@@ -518,7 +522,7 @@ function pintar() {
   barra.hidden = !total;
   barra.firstElementChild.style.width = (total ? 100 * hechos / total : 0) + '%';
   grid.innerHTML = html || '<p class="empty">Nada que mostrar con estos filtros.</p>';
-  const nEsp = Object.values(ESP).filter(e => (e.usa.length || e.vertice || e.propio) && !cubiertoE(e)).length;
+  const nEsp = Object.values(ESP).filter(e => (e.usa.length || e.vertice || e.propio || (e.todo || []).length) && !cubiertoE(e)).length;
   $('#espCount').textContent = nEsp || '';
   resumen();
 }
