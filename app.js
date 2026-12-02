@@ -5,9 +5,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const LOTE = 360;
 let CAT, MARCA = {tengo: {}}, USA_POR = {}, SERIE = {}, ESP = {}, PROPIO_POR_USA = {}, COLEC = {};
-const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'linea', vol: 'v1', colec: '', q: '', orden: 'fecha', sentido: 'asc', limite: LOTE};
+const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'linea', vol: 'v1', colec: '', editorial: '', q: '', orden: 'fecha', sentido: 'asc', limite: LOTE};
 try { Object.assign(st, JSON.parse(localStorage.getItem('woodySpider') || '{}'), {q: '', limite: LOTE}); } catch (e) {}
-const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
+const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, editorial: st.editorial, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
 
 const tengo = c => !!MARCA.tengo[c];
 // en qué paquete (caja) guardas cada cómic
@@ -262,15 +262,31 @@ function chips() {
   $('#estados').innerHTML = e.map(([k, t]) => `<button class="chip${st.estado === k ? ' on' : ''}" data-estado="${k}">${t}</button>`).join('');
 }
 
+const edColec = x => (ESP[x.c[0]] || {}).ed || 'Otras';
+const primeraCol = l => Math.min(...l.flatMap(x => x.c.map(c => ESP[c] ? fechaOrden(ESP[c]) : 999999)));
 function selector() {
   const sel = $('#serie');
   if (st.colec && !COLEC[st.colec]) st.colec = '';
   $('#orden').hidden = st.vista !== 'esp' || !!st.colec;
   // selector de colección española (Lista España): ver una colección entera y lo que te falta
+  // editorial española: Vértice, Bruguera, Forum, Panini…; las colecciones de cada una, de la más antigua a la última
+  const se = $('#editorial');
+  se.hidden = st.vista !== 'esp';
+  if (!se.hidden) {
+    const eds = {};
+    for (const x of CAT.colecciones) { const ed = edColec(x); (eds[ed] = eds[ed] || []).push(x); }
+    if (st.editorial && !eds[st.editorial]) st.editorial = '';
+    const orden = Object.keys(eds).sort((a, b) => primeraCol(eds[a]) - primeraCol(eds[b]));
+    se.innerHTML = '<option value="">Todas las editoriales</option>' + orden.map(ed => `<option value="${esc(ed)}">${esc(ed)} · ${eds[ed].length} ${eds[ed].length === 1 ? 'colección' : 'colecciones'}</option>`).join('');
+    se.value = st.editorial;
+  }
   const sc = $('#coleccion');
   sc.hidden = st.vista !== 'esp';
+  if (st.colec && st.editorial && edColec(COLEC[st.colec]) !== st.editorial) st.colec = '';
   if (!sc.hidden) {
-    sc.innerHTML = '<option value="">Todas las colecciones españolas</option>' + CAT.colecciones.map(x => {
+    const lista = CAT.colecciones.filter(x => !st.editorial || edColec(x) === st.editorial);
+    if (st.editorial) lista.sort((a, b) => primeraCol([a]) - primeraCol([b]));
+    sc.innerHTML = `<option value="">${st.editorial ? 'Todas las colecciones de ' + esc(st.editorial) : 'Todas las colecciones españolas'}</option>` + lista.map(x => {
       const a = x.c.filter(tengo).length;
       return `<option value="${esc(x.t)}">${esc(x.t)} · ${a}/${x.c.length}${a === x.c.length ? ' ✓' : ''}</option>`;
     }).join('');
@@ -446,7 +462,7 @@ function pintar() {
   } else if (st.vista === 'esp' || todoFecha) {
     // todos los comics espanoles del catalogo, tambien las reediciones (Bruguera, Forum...) que no estrenan ningun numero
     const delGrupo = e => [...e.usa, ...(e.todo || [])].some(k => USA_POR[k] && enGrupo(USA_POR[k]));
-    base = Object.values(ESP).filter(e => enLista(e) && (delGrupo(e) || ((e.vertice || e.propio || e.grupos.includes('coleccion')) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
+    base = Object.values(ESP).filter(e => enLista(e) && (todoFecha || !st.editorial || e.ed === st.editorial) && (delGrupo(e) || ((e.vertice || e.propio || e.grupos.includes('coleccion')) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
     total = base.length; hechos = base.filter(cubiertoE).length;
     const nOtra = base.filter(otraEd).length;
     const vis = base.filter(e => pasaEstado(cubiertoE(e)));
@@ -606,6 +622,7 @@ function enlazar() {
   $('#estados').addEventListener('click', e => { const b = e.target.closest('[data-estado]'); if (!b) return; st.estado = b.dataset.estado; st.limite = LOTE; pintar(); });
   $('#serie').addEventListener('change', e => { if (st.vista === 'vertice') st.vol = e.target.value; else st.serie = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#orden').addEventListener('change', e => { st.orden = e.target.value; st.limite = LOTE; pintar(); });
+  $('#editorial').addEventListener('change', e => { st.editorial = e.target.value; st.colec = ''; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#coleccion').addEventListener('change', e => { st.colec = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#sentido').addEventListener('click', () => { st.sentido = st.sentido === 'desc' ? 'asc' : 'desc'; st.limite = LOTE; pintar(); });
   $('#formato').addEventListener('click', e => { const b = e.target.closest('[data-formato]'); if (!b) return; st.formato = b.dataset.formato; st.limite = LOTE; pintar(); });
