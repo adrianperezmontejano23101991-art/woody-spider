@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const LOTE = 360;
 let CAT, MARCA = {tengo: {}}, USA_POR = {}, SERIE = {}, ESP = {}, PROPIO_POR_USA = {}, COLEC = {};
-const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'as1', vol: 'v1', colec: '', q: '', orden: 'fecha', sentido: 'asc', limite: LOTE};
+const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'linea', vol: 'v1', colec: '', q: '', orden: 'fecha', sentido: 'asc', limite: LOTE};
 try { Object.assign(st, JSON.parse(localStorage.getItem('woodySpider') || '{}'), {q: '', limite: LOTE}); } catch (e) {}
 const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
 
@@ -101,6 +101,7 @@ function bloquesASM() {
     tramo('Amazing Spider-Man Vol.1 #1–441 (1963-1998)', v1.filter(u => n(u) < 500)),
     tramo('Amazing Spider-Man Vol.2 #1–58 (1999-2003)', de('as2001')),
     tramo('Amazing Spider-Man Vol.1 #500–700 (2003-2013)', v1.filter(u => n(u) >= 500 && n(u) < 789)),
+    tramo('Superior Spider-Man Vol.1 (2013-2014)', de('supsp1001')),
     tramo('Amazing Spider-Man Vol.3 (2014-2015)', de('as3001')),
     tramo('Amazing Spider-Man Vol.4 (2015-2017)', de('as4001')),
     tramo('Amazing Spider-Man Vol.1 #789–801 (2017-2018)', v1.filter(u => n(u) >= 789)),
@@ -162,12 +163,14 @@ async function iniciar() {
   for (const s of CAT.series) SERIE[s.id] = s;
   for (const x of CAT.colecciones || []) COLEC[x.t] = x;
   for (const u of CAT.usa) USA_POR[u.k] = u;
-  if (!SERIE[st.serie]) st.serie = 'as1';
   if (!CAT.vertice[st.vol]) st.vol = 'v1';
   if (!['fecha', 'coleccion', 'titulo'].includes(st.orden)) st.orden = 'fecha';
   calcularRama();
   separarVerticeV1();
   recalcTomos();
+  categorias();
+  if (st.serie !== '*' && !CATP[st.serie]) st.serie = 'linea';
+  if (window.WOODY_VERSION) { const f = [...document.querySelectorAll('#infoPanel .fine')].pop(); if (f) f.append(' Versión del ' + window.WOODY_VERSION + '.'); }
   for (const e of Object.values(ESP)) if (e.propio) for (const k of e.todo) (PROPIO_POR_USA[k] = PROPIO_POR_USA[k] || []).push(e.c);
   enlazar();
   pintar();
@@ -180,13 +183,60 @@ const GRUPOS = [['principal', 'Spider-Man (Peter Parker)'], ['familia', 'Familia
 function enGrupo(u) { return st.grupo === 'todo' || st.grupo === grupoDe(SERIE[u.serie]); }
 function pasaEstado(ok) { return st.estado === 'todos' || (st.estado === 'tengo') === ok; }
 
-// lo que va antes de una serie en la línea principal: Amazing Fantasy #15 antes de Amazing Spider-Man
-// «Amazing Spider-Man» es la línea entera: Amazing Fantasy, vol.1 a vol.7 en el orden de los números americanos
-const deSerie = id => id === 'as1' ? bloquesASM()[0].tramos.flatMap(t => t.usa) : CAT.usa.filter(u => u.serie === id);
-const tituloSerie = s => s.id === 'as1' ? 'Amazing Spider-Man · toda la línea, vol.1 a vol.7 (1962-hoy)' : s.titulo;
-function progresoSerie(id) {
-  const us = deSerie(id);
-  return [us.filter(cubiertoU).length, us.length];
+// El desplegable no lista las 688 series: las agrupa en unas pocas categorías.
+//  · la línea principal (Amazing Fantasy, Amazing Spider-Man vol.1 a 7 y Superior), todo bajo un solo título
+//  · las series largas, juntando sus volúmenes (Spectacular con Peter Parker Spectacular, etc.)
+//  · todos los Annuals y especiales · las sagas y series cortas, cada una con su título · los números únicos
+const LARGA = 30;
+const ALIAS_SERIE = {
+  'Peter Parker Spectacular Spider-Man': 'Spectacular Spider-Man', 'Peter Parker: The Spectacular Spider-Man': 'Spectacular Spider-Man',
+  'Peter Parker: Spider-Man': 'Spider-Man', 'Ultimate Comics: Spider-Man': 'Ultimate Spider-Man',
+};
+function baseTitulo(t) {
+  t = t.replace(/\s*\((19|20)\d\d[^)]*\)/g, '').replace(/,\s*The\b/, '').replace(/\s+vol\.?\s*\d+/i, '').replace(/^The\s+/, '').trim();
+  return ALIAS_SERIE[t] || t;
+}
+const esAnual = t => /annual|special|especial|giant[- ]size/i.test(t) || (/(^|\s)('\d\d|(19|20)\d\d)$/.test(t) && !/2099/.test(t));
+let CATS = null;
+const CATP = {};
+function categorias() {
+  if (CATS) return CATS;
+  const deS = {};
+  for (const u of CAT.usa) (deS[u.serie] = deS[u.serie] || []).push(u);
+  const linea = bloquesASM()[0].tramos.filter(t => t.usa.length);
+  const enLinea = new Set(linea.flatMap(t => t.usa.map(u => u.serie)));
+  const limpio = t => t.replace(/, The\b/, '');
+  // año de la serie; si la ficha no lo da, el de su primera edición española
+  const anoDe = x => x.ano || Math.floor(Math.min(...deS[x.id].map(u => fechaOrden(ESP[u.esp]))) / 100);
+  CATS = [{id: 'linea', g: 'principal', titulo: 'Amazing Spider-Man · línea principal (vol.1 a 7 y Superior)', secs: linea.map(t => ({titulo: t.titulo, usa: t.usa, corto: true}))}];
+  for (const [g] of GRUPOS) {
+    const porBase = new Map();
+    for (const x of CAT.series) {
+      if (grupoDe(x) !== g || enLinea.has(x.id) || !deS[x.id]) continue;
+      const k = baseTitulo(x.titulo);
+      if (!porBase.has(k)) porBase.set(k, []);
+      porBase.get(k).push(x);
+    }
+    const largas = [], anuales = [], sueltosA = [], sagas = [], unicos = [];
+    for (const [k, ss] of porBase) {
+      ss.sort((x, y) => anoDe(x) - anoDe(y));
+      const usa = ss.flatMap(x => deS[x.id]), ano = anoDe(ss[0]);
+      if (esAnual(k)) { if (usa.length >= 3) anuales.push({titulo: k, usa, ano, corto: ss.length === 1}); else sueltosA.push({ano, usa}); }
+      else if (usa.length >= LARGA) largas.push({id: 'L:' + g + ':' + k, g, titulo: k, n: usa.length, secs: ss.map(x => ({titulo: limpio(x.titulo), usa: deS[x.id], corto: true}))});
+      else if (usa.length === 1) unicos.push({ano, usa});
+      else sagas.push({titulo: k, usa, ano, corto: ss.length === 1});
+    }
+    const porAno = (x, y) => x.ano - y.ano || 0;
+    largas.sort((x, y) => y.n - x.n);
+    CATS.push(...largas);
+    sueltosA.sort(porAno); anuales.sort(porAno);
+    if (sueltosA.length) anuales.push({titulo: 'Otros Annuals y especiales sueltos', usa: sueltosA.flatMap(x => x.usa)});
+    if (anuales.length) CATS.push({id: 'A:' + g, g, titulo: 'Annuals y especiales', secs: anuales});
+    if (sagas.length) CATS.push({id: 'S:' + g, g, titulo: 'Sagas y series cortas', secs: sagas.sort(porAno), sagas: true});
+    if (unicos.length) CATS.push({id: 'U:' + g, g, titulo: 'Números únicos', secs: [{titulo: 'Números únicos', usa: unicos.sort(porAno).flatMap(x => x.usa)}]});
+  }
+  for (const c of CATS) { CATP[c.id] = c; c.usa = c.secs.flatMap(x => x.usa); }
+  return CATS;
 }
 
 function chips() {
@@ -214,13 +264,14 @@ function selector() {
   $('#sentido').textContent = st.sentido === 'desc' ? '↓ Más nuevo primero' : '↑ Más antiguo primero';
   if (st.vista === 'usa') {
     const grupos = GRUPOS.filter(([k]) => st.grupo === 'todo' || st.grupo === k);
-    let h = `<option value="*">Todas las series (${st.grupo === 'todo' ? 'todo' : (GRUPOS.find(([k]) => k === st.grupo) || ['', ''])[1].toLowerCase()})</option>`;
+    const op = c => { const a = c.usa.filter(cubiertoU).length, n = c.usa.length; return `<option value="${esc(c.id)}">${esc(c.titulo)} · ${a}/${n}${a === n ? ' ✓' : ''}</option>`; };
+    let h = '<option value="*">Todo por fecha · como fue saliendo en España</option>';
     for (const [k, t] of grupos) {
-      const ss = CAT.series.filter(s => grupoDe(s) === k).sort((a, b) => a.titulo.localeCompare(b.titulo));
-      h += `<optgroup label="${t}">` + ss.map(s => { const [a, n] = progresoSerie(s.id); return `<option value="${s.id}">${esc(tituloSerie(s))} · ${a}/${n}${a === n ? ' ✓' : ''}</option>`; }).join('') + '</optgroup>';
+      const cs = categorias().filter(c => c.g === k).map(op).join('');
+      h += grupos.length > 1 ? `<optgroup label="${t}">${cs}</optgroup>` : cs;
     }
     sel.innerHTML = h;
-    if (st.serie !== '*' && !grupos.some(([k]) => SERIE[st.serie] && grupoDe(SERIE[st.serie]) === k)) st.serie = '*';
+    if (st.serie !== '*' && !grupos.some(([k]) => CATP[st.serie] && CATP[st.serie].g === k)) st.serie = '*';
     sel.value = st.serie; sel.hidden = false;
   } else if (st.vista === 'vertice') {
     sel.innerHTML = Object.keys(CAT.vertice).map(v => { const l = CAT.vertice[v]; const a = l.filter(tengo).length; return `<option value="${v}">${nombreComp(v)} · ${a}/${l.length}</option>`; }).join('');
@@ -229,14 +280,14 @@ function selector() {
 }
 
 // ------------------------------------------------------------ tarjetas
-function tarjetaUSA(u) {
+function tarjetaUSA(u, corto) {
   const e = ESP[u.esp], t = tengo(u.esp), h = !t && enTomo(u.k), rv = notaRevisar(u.k);
   const tags = tagPaquete(tengo(u.esp) ? u.esp : EN_TOMO.get(u.k) || '') + (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '');
   return `<div class="card ${t ? 'tengo' : h ? 'tengo otra' : 'falta'}" data-usa="${esc(u.k)}"><div class="cover">
     <img class="us" loading="lazy" src="${imgU(u)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(titUSA(u)))}}))">
     <div class="mini-es" title="${esc(e.n)}"><img loading="lazy" src="${imgE(e)}" alt=""></div>
     <button class="marca${t ? ' on' : h ? ' on otra' : ''}" data-tengo="${esc(u.esp)}" title="${t ? 'Lo tengo' : h ? 'Lo tienes en otra edición (pulsa para marcar este cómic español)' : 'Marcar como que lo tengo'}">✓</button></div>
-    <h3 title="${esc(u.t)}">${esc(st.serie === '*' || st.q || u.serie !== st.serie ? titUSA(u) : '#' + u.num)}</h3>
+    <h3 title="${esc(u.t)}">${esc(corto ? '#' + u.num : titUSA(u))}</h3>
     <p class="es">${tags}→ <b>${esc(e.n)}</b></p><p class="meta">${esc(e.ed)}${e.fecha ? ' · ' + esc(e.fecha) : ''}</p></div>`;
 }
 
@@ -287,49 +338,79 @@ function pintar() {
   document.querySelectorAll('.views .nav').forEach(b => b.classList.toggle('active', b.dataset.view === st.vista));
   chips(); selector(); recordar();
   document.querySelectorAll('#formato [data-formato]').forEach(b => b.classList.toggle('on', b.dataset.formato === st.formato));
-  $('#formato').hidden = st.vista !== 'usa';
+  // «Todo por fecha»: los cómics españoles tal como fueron saliendo, de Vértice vol.1 a hoy
+  const todoFecha = st.vista === 'usa' && st.serie === '*' && !st.q;
+  $('#formato').hidden = st.vista !== 'usa' || todoFecha;
   const grid = $('#grid'), barra = $('#barra');
   let html = '', total = 0, hechos = 0, mostrados = 0, base = [];
-  if (st.vista === 'usa') {
-    base = st.q || st.serie === '*' ? CAT.usa.filter(u => enGrupo(u) && (!st.q || buscaUSA(u))) : deSerie(st.serie);
-    // varias series a la vez, o «Me falta» / «Lo tengo»: por la fecha en que salieron en España (la de cada portada),
-    // de lo más antiguo (Vértice) a lo último; una sola serie con «Todos» sigue el orden de sus números americanos
-    const porFecha = !!st.q || st.serie === '*' || st.estado !== 'todos';
-    if (porFecha) base = base.slice().sort((a, b) => fechaOrden(ESP[a.esp]) - fechaOrden(ESP[b.esp]) || a.o - b.o);
-    if (st.sentido === 'desc') base.reverse();
-    grid.className = 'grid';
-    if (st.formato === 'esp' && porFecha) {
-      // formato España por fecha: todos los cómics españoles de estos números (Vértice vol.1 incluido), del más antiguo al último
-      const sg = st.sentido === 'desc' ? -1 : 1;
-      const todos = [...new Set([...base.map(u => u.esp), ...base.filter(u => u.espV1).map(u => u.espV1)])].map(c => ESP[c])
-        .sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
-      const vis = todos.filter(e => pasaEstado(tengo(e.c)));
-      total = todos.length; hechos = todos.filter(e => tengo(e.c)).length;
-      const parte = vis.slice(0, st.limite); mostrados = parte.length;
-      html = parte.map(tarjetaESP).join('');
-      $('#contador').textContent = `Tienes ${hechos} de ${total} cómics españoles · te faltan ${total - hechos} · por fecha de salida en España`;
-      $('#mas').hidden = vis.length <= st.limite;
-    } else if (st.formato === 'esp') {
-      // formato España: los cómics españoles que cubren esta serie, en el orden de los números USA
-      const esps = [...new Set(base.map(u => u.esp))].map(c => ESP[c]);
-      // en el orden de los números USA, repitiendo el cómic si vuelve a hacer falta más adelante
-      const secuencia = base.map(u => u.esp).filter((c, i, l) => c !== l[i - 1]).map(c => ESP[c]);
-      const vis = secuencia.filter(e => pasaEstado(cubiertoE(e)));
-      total = esps.length; hechos = esps.filter(cubiertoE).length;
-      const parte = vis.slice(0, st.limite); mostrados = parte.length;
-      html = parte.map(tarjetaESP).join('');
-      // Vértice vol.1, aparte: extra para conseguir (lo que trae lo tienes en otra edición)
-      const extras = [...new Set(base.filter(u => u.espV1).map(u => u.espV1))].map(c => ESP[c]).filter(e => pasaEstado(tengo(e.c)));
-      if (extras.length && mostrados < st.limite) html += `<p class="tramo tramo-grid">Extra · Spiderman Vol.1 de Vértice (${extras.length})</p>` + extras.map(tarjetaESP).join('');
-      $('#contador').textContent = `${hechos} de ${total} cómics españoles · cubren ${base.length} números USA` + (extras.length ? ` · aparte, ${extras.length} de Vértice vol.1 como extra` : '');
-      $('#mas').hidden = vis.length <= st.limite;
+  if (st.vista === 'usa' && !todoFecha) {
+    const cat = CATP[st.serie] || CATP.linea;
+    const f = u => fechaOrden(ESP[u.esp]);
+    const sg = st.sentido === 'desc' ? -1 : 1;
+    base = st.q ? CAT.usa.filter(u => enGrupo(u) && buscaUSA(u)) : cat.usa;
+    const esps = [...new Set(base.map(u => u.esp))].map(c => ESP[c]);
+    const extrasV1 = [...new Set(base.filter(u => u.espV1).map(u => u.espV1))].map(c => ESP[c]);
+    if (st.q || (st.estado !== 'todos' && !cat.sagas)) {
+      // búsqueda, «Me falta» o «Lo tengo»: lista seguida por la fecha en que salieron en España
+      grid.className = 'grid';
+      if (st.formato === 'esp') {
+        const todos = [...esps, ...extrasV1].sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
+        const vis = todos.filter(e => pasaEstado(tengo(e.c)));
+        total = todos.length; hechos = todos.filter(e => tengo(e.c)).length;
+        const parte = vis.slice(0, st.limite); mostrados = parte.length;
+        html = parte.map(e => tarjetaESP(e)).join('');
+        $('#contador').textContent = `Tienes ${hechos} de ${total} cómics españoles · te faltan ${total - hechos} · por fecha de salida en España`;
+        $('#mas').hidden = vis.length <= st.limite;
+      } else {
+        const orden = base.map((u, i) => [u, i]).sort((a, b) => sg * (f(a[0]) - f(b[0]) || a[1] - b[1])).map(x => x[0]);
+        const vis = orden.filter(u => pasaEstado(cubiertoU(u)));
+        total = base.length; hechos = base.filter(cubiertoU).length;
+        const parte = vis.slice(0, st.limite); mostrados = parte.length;
+        html = parte.map(u => tarjetaUSA(u)).join('');
+        $('#contador').textContent = `${hechos} de ${total} números USA cubiertos · te faltan ${total - hechos} · por fecha de salida en España`;
+        $('#mas').hidden = vis.length <= st.limite;
+      }
     } else {
-      const vis = base.filter(u => pasaEstado(cubiertoU(u)));
-      total = base.length; hechos = base.filter(cubiertoU).length;
-      const parte = vis.slice(0, st.limite); mostrados = parte.length;
-      html = parte.map(tarjetaUSA).join('');
-      $('#contador').textContent = `${hechos} de ${total} números USA cubiertos · ${new Set(base.map(u => u.esp)).size} cómics españoles`;
-      $('#mas').hidden = vis.length <= st.limite;
+      // por apartados, cada uno con su título: tramos de la línea principal, volúmenes de una serie o cada saga
+      grid.className = 'grouped';
+      let secs = cat.secs;
+      if (st.estado !== 'todos') secs = secs.map(x => ({...x, usa: x.usa.slice().sort((a, b) => f(a) - f(b))})).sort((a, b) => Math.min(...a.usa.map(f)) - Math.min(...b.usa.map(f)));
+      if (sg < 0) secs = secs.slice().reverse().map(x => ({...x, usa: x.usa.slice().reverse()}));
+      let visibles = 0;
+      const apartado = (titulo, sub, tarjetas) => `<section class="grupo-col"><h2>${esc(titulo)} <small>${sub}</small></h2><div class="grid">${tarjetas}</div></section>`;
+      for (const x of secs) {
+        let items, sub, pinta;
+        if (st.formato === 'esp') {
+          // los cómics españoles que traen estos números, repitiendo el cómic si vuelve a hacer falta más adelante
+          const un = [...new Set(x.usa.map(u => u.esp))].map(c => ESP[c]);
+          items = x.usa.map(u => u.esp).filter((c, i, l) => c !== l[i - 1]).map(c => ESP[c]).filter(e => pasaEstado(tengo(e.c)));
+          sub = `${un.length} ${un.length === 1 ? 'cómic español' : 'cómics españoles'} · tienes ${un.filter(cubiertoE).length}`;
+          pinta = e => tarjetaESP(e);
+        } else {
+          items = x.usa.filter(u => pasaEstado(cubiertoU(u)));
+          sub = `tienes ${x.usa.filter(cubiertoU).length} de ${x.usa.length}`;
+          pinta = u => tarjetaUSA(u, x.corto);
+        }
+        visibles += items.length;
+        if (!items.length || mostrados >= st.limite) continue;
+        const parte = items.slice(0, st.limite - mostrados); mostrados += parte.length;
+        html += apartado(x.titulo, sub, parte.map(pinta).join(''));
+      }
+      if (st.formato === 'esp') {
+        // Vértice vol.1, aparte: extra para conseguir (lo que trae lo tienes en otra edición)
+        const extras = extrasV1.filter(e => pasaEstado(tengo(e.c)));
+        visibles += extras.length;
+        if (extras.length && mostrados < st.limite) {
+          const parte = extras.slice(0, st.limite - mostrados); mostrados += parte.length;
+          html += apartado('Extra · Spiderman Vol.1 de Vértice', `tienes ${extrasV1.filter(e => tengo(e.c)).length} de ${extrasV1.length}`, parte.map(e => tarjetaESP(e)).join(''));
+        }
+        total = esps.length; hechos = esps.filter(cubiertoE).length;
+        $('#contador').textContent = `${hechos} de ${total} cómics españoles · cubren ${base.length} números USA` + (extrasV1.length ? ` · aparte, ${extrasV1.length} de Vértice vol.1 como extra` : '');
+      } else {
+        total = base.length; hechos = base.filter(cubiertoU).length;
+        $('#contador').textContent = `${hechos} de ${total} números USA cubiertos · ${esps.length} cómics españoles`;
+      }
+      $('#mas').hidden = visibles <= st.limite;
     }
   } else if (st.vista === 'esp' && st.colec && COLEC[st.colec]) {
     // una colección española entera, en su orden
@@ -343,7 +424,7 @@ function pintar() {
     html = parte.map(tarjetaESP).join('');
     $('#contador').textContent = `${x.t}: tienes ${hechos} de ${total} · te faltan ${total - hechos}` + (x.completa ? '' : ' (solo los números con Spider-Man)');
     $('#mas').hidden = vis.length <= st.limite;
-  } else if (st.vista === 'esp') {
+  } else if (st.vista === 'esp' || todoFecha) {
     base = Object.values(ESP).filter(e => ((e.usa.length && (st.grupo === 'todo' || e.usa.some(k => enGrupo(USA_POR[k])))) || ((e.vertice || e.propio) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
     total = base.length; hechos = base.filter(cubiertoE).length;
     const nOtra = base.filter(otraEd).length;
@@ -351,7 +432,7 @@ function pintar() {
     const s = st.sentido === 'desc' ? -1 : 1;
     const num = e => parseFloat(e.num) || 0;
     grid.className = 'grouped';
-    if (st.orden === 'fecha') {
+    if (st.orden === 'fecha' || todoFecha) {
       // por fecha: todo mezclado como salía al quiosco; en el mismo mes, primero la rama principal
       const lista = vis.slice().sort((a, b) => s * (fechaOrden(a) - fechaOrden(b)) || rama(a) - rama(b) || nombreCol(a).localeCompare(nombreCol(b)) || num(a) - num(b));
       const anos = new Map();
