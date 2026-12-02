@@ -30,7 +30,9 @@ const loTienesEn = k => dondeLoTienes(k) ? 'lo tienes en ' + dondeLoTienes(k) : 
 // cómic español que no tienes, pero cuyos números USA ya tienes todos en otra edición
 // (no cuenta en Vértice vol.1 y vol.2, que quieres completar enteros)
 const otraEd = e => !tengo(e.c) && !['v1', 'v2'].includes(e.vertice) && e.usa.length > 0 && e.usa.every(enTomo);
-const cubiertoE = e => tengo(e.c) || otraEd(e);
+// un cómic español es tuyo solo si lo tienes tú; si su contenido lo tienes en otro tomo se avisa con una etiqueta,
+// pero sigue saliendo en «Me falta» (para completar colecciones como Vértice, Bruguera o Forum)
+const cubiertoE = e => tengo(e.c);
 const revisarE = e => e.usa.map(notaRevisar).filter(Boolean);
 // versión móvil (sin servidor): marcas guardadas en el teléfono y portadas directas de Universo Marvel
 const MOVIL = !!window.WOODY_MOVIL;
@@ -290,6 +292,8 @@ function pintar() {
   let html = '', total = 0, hechos = 0, mostrados = 0, base = [];
   if (st.vista === 'usa') {
     base = st.q || st.serie === '*' ? CAT.usa.filter(u => enGrupo(u) && (!st.q || buscaUSA(u))) : deSerie(st.serie);
+    // varias series a la vez: por la fecha en que salieron en España (la que se ve en cada portada)
+    if (st.q || st.serie === '*') base = base.slice().sort((a, b) => fechaOrden(ESP[a.esp]) - fechaOrden(ESP[b.esp]) || a.o - b.o);
     if (st.sentido === 'desc') base.reverse();
     grid.className = 'grid';
     if (st.formato === 'esp') {
@@ -399,7 +403,7 @@ function pintar() {
         html += `<section class="grupo-col"><h2>${esc(nombreCol(l[0]))} <small>${esc(l[0].ed)} · ${esc(ini.fecha)}${ini !== fin ? ' – ' + esc(fin.fecha) : ''} · tienes ${todos.filter(cubiertoE).length} de ${todos.length}</small></h2><div class="grid">${parte.map(e => tarjetaESP(e)).join('')}</div></section>`;
       }
     }
-    $('#contador').textContent = `Necesitas ${total} cómics españoles · tienes ${hechos - nOtra}${nOtra ? ` · ${nOtra} ya los tienes en otra edición` : ''} · te faltan ${total - hechos}`;
+    $('#contador').textContent = `${total} cómics españoles · tienes ${hechos} · te faltan ${total - hechos}${nOtra ? ` (de esos, ${nOtra} los tienes en otra edición)` : ''}`;
     $('#mas').hidden = vis.length <= st.limite;
   } else if (st.vista === 'vertice') {
     base = (CAT.vertice[st.vol] || []).map(c => ESP[c]).filter(e => !st.q || buscaESP(e));
