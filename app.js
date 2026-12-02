@@ -136,21 +136,32 @@ async function apiMovil(ruta, cuerpo) {
     const r = await fetch('marcas.json').catch(() => null);
     const pub = r && r.ok ? await r.json().catch(() => null) : null;
     if (pub && (!m || !Object.keys(m.tengo || {}).length || (pub._publicado || '') > (m._publicado || ''))) {
-      if (m && m._editado) {
-        // el móvil tiene cambios propios: no se pisan; se avisa
-        setTimeout(() => toast('Hay marcas nuevas del ordenador, pero este móvil tiene cambios propios. Para traerlas: ⓘ › «Cargar copia»'), 1500);
-      } else {
-        m = pub; MARCA = m; guardarLocal();
-        if (pub._publicado) setTimeout(() => toast('Marcas actualizadas con las del ordenador'), 1200);
-      }
+      // se cogen las marcas nuevas y encima se vuelven a poner los cambios hechos en este móvil
+      const cambios = (m && m._cambios) || {};
+      // versión anterior de la app (no apuntaba los cambios): se conservan los cómics que marcaste en el móvil
+      if (m && m._editado && !m._cambios) for (const [c, v] of Object.entries(m.tengo || {})) if (/^\d{4}-\d\d-\d\d$/.test(v) && !pub.tengo[c]) cambios[c] = v;
+      const nuevo = JSON.parse(JSON.stringify(pub));
+      for (const [c, v] of Object.entries(cambios)) { if (v) nuevo.tengo[c] = v; else delete nuevo.tengo[c]; }
+      if (Object.keys(cambios).length) nuevo._cambios = cambios;
+      m = nuevo; MARCA = m; guardarLocal();
+      if (pub._publicado) setTimeout(() => toast('Marcas actualizadas con las del ordenador' + (Object.keys(cambios).length ? ` (y ${Object.keys(cambios).length} cambios tuyos del móvil)` : '')), 1200);
     }
     if (!m) m = {tengo: {}, historia: {}, revisar: {}, whakoom: {}};
     if (!Object.keys(m.tengo || {}).length) setTimeout(() => toast('Aún no hay marcas en este móvil: ⓘ › «Cargar copia» con la copia del ordenador'), 1200);
     return m;
   }
-  if (ruta === '/api/tengo') { if (cuerpo.v) MARCA.tengo[cuerpo.c] = new Date().toISOString().slice(0, 10); else delete MARCA.tengo[cuerpo.c]; MARCA._editado = true; guardarLocal(); return {ok: true}; }
-  if (ruta === '/api/marcas/cargar') { MARCA = cuerpo; delete MARCA._editado; guardarLocal(); return {ok: true}; }
-  if (ruta === '/api/whakoom') { const r = await whakoomJS(cuerpo.archivo); MARCA._editado = true; guardarLocal(); return r; }
+  if (ruta === '/api/tengo') {
+    const v = cuerpo.v ? new Date().toISOString().slice(0, 10) : null;
+    if (v) MARCA.tengo[cuerpo.c] = v; else delete MARCA.tengo[cuerpo.c];
+    (MARCA._cambios = MARCA._cambios || {})[cuerpo.c] = v; guardarLocal(); return {ok: true};
+  }
+  if (ruta === '/api/marcas/cargar') { MARCA = cuerpo; delete MARCA._cambios; guardarLocal(); return {ok: true}; }
+  if (ruta === '/api/whakoom') {
+    const antes = {...MARCA.tengo}, r = await whakoomJS(cuerpo.archivo);
+    MARCA._cambios = MARCA._cambios || {};
+    for (const c of Object.keys(MARCA.tengo)) if (!antes[c]) MARCA._cambios[c] = MARCA.tengo[c];
+    guardarLocal(); return r;
+  }
   throw new Error('No disponible en el móvil');
 }
 async function api(ruta, cuerpo) {
