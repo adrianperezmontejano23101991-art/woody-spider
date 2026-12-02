@@ -74,3 +74,5 @@ dialog{background:#1e1819;border-color:#4a3a3b}
 .marca.on.otra{opacity:.6}
 .grid>.tramo-grid{grid-column:1/-1;margin:14px 0 2px}
 .copia .subir{display:inline-block;background:none;color:inherit;font:inherit;font-size:12px;margin-right:6px}
+.tag.p{background:#3b3320;color:#f1d58a}
+.sec-otros{font-size:15px;margin:26px 0 10px}.otros{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.otro{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#221a1a;font-size:13px}.otro span{color:#c9b8b0;font-size:12px}.otro small{color:#a8968e;font-size:11px}.otro .tag{align-self:flex-start;margin-top:4px}

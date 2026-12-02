@@ -10,6 +10,9 @@ try { Object.assign(st, JSON.parse(localStorage.getItem('woodySpider') || '{}'),
 const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
 
 const tengo = c => !!MARCA.tengo[c];
+// en qué paquete (caja) guardas cada cómic
+const paquete = c => (MARCA.paquete || {})[c] || '';
+const tagPaquete = c => paquete(c) ? `<span class="tag p" title="Lo guardas en el paquete ${esc(paquete(c))}">📦 ${esc(paquete(c))}</span>` : '';
 // del compendio: números USA que tienes en alguna edición española, y notas «a revisar»
 const historia = k => !!(MARCA.historia || {})[k];
 const notaRevisar = k => (MARCA.revisar || {})[k] || '';
@@ -121,17 +124,25 @@ async function apiMovil(ruta, cuerpo) {
   if (ruta === '/api/catalogo') { const r = await fetch('catalogo.json'); return r.json(); }
   if (ruta === '/api/marcas') {
     let m = null; try { m = JSON.parse(localStorage.getItem(CLAVE_MARCAS) || 'null'); } catch (e) {}
-    if (!m || !Object.keys(m.tengo || {}).length) {   // móvil sin marcas todavía: las que vienen con la app
-      const r = await fetch('marcas.json').catch(() => null);
-      m = r && r.ok ? await r.json() : {tengo: {}, historia: {}, revisar: {}, whakoom: {}};
-      MARCA = m; guardarLocal();
+    // las marcas que vienen con la app (las del ordenador cuando se publicó)
+    const r = await fetch('marcas.json').catch(() => null);
+    const pub = r && r.ok ? await r.json().catch(() => null) : null;
+    if (pub && (!m || !Object.keys(m.tengo || {}).length || (pub._publicado || '') > (m._publicado || ''))) {
+      if (m && m._editado) {
+        // el móvil tiene cambios propios: no se pisan; se avisa
+        setTimeout(() => toast('Hay marcas nuevas del ordenador, pero este móvil tiene cambios propios. Para traerlas: ⓘ › «Cargar copia»'), 1500);
+      } else {
+        m = pub; MARCA = m; guardarLocal();
+        if (pub._publicado) setTimeout(() => toast('Marcas actualizadas con las del ordenador'), 1200);
+      }
     }
+    if (!m) m = {tengo: {}, historia: {}, revisar: {}, whakoom: {}};
     if (!Object.keys(m.tengo || {}).length) setTimeout(() => toast('Aún no hay marcas en este móvil: ⓘ › «Cargar copia» con la copia del ordenador'), 1200);
     return m;
   }
-  if (ruta === '/api/tengo') { if (cuerpo.v) MARCA.tengo[cuerpo.c] = new Date().toISOString().slice(0, 10); else delete MARCA.tengo[cuerpo.c]; guardarLocal(); return {ok: true}; }
-  if (ruta === '/api/marcas/cargar') { MARCA = cuerpo; guardarLocal(); return {ok: true}; }
-  if (ruta === '/api/whakoom') { const r = await whakoomJS(cuerpo.archivo); guardarLocal(); return r; }
+  if (ruta === '/api/tengo') { if (cuerpo.v) MARCA.tengo[cuerpo.c] = new Date().toISOString().slice(0, 10); else delete MARCA.tengo[cuerpo.c]; MARCA._editado = true; guardarLocal(); return {ok: true}; }
+  if (ruta === '/api/marcas/cargar') { MARCA = cuerpo; delete MARCA._editado; guardarLocal(); return {ok: true}; }
+  if (ruta === '/api/whakoom') { const r = await whakoomJS(cuerpo.archivo); MARCA._editado = true; guardarLocal(); return r; }
   throw new Error('No disponible en el móvil');
 }
 async function api(ruta, cuerpo) {
@@ -218,7 +229,7 @@ function selector() {
 // ------------------------------------------------------------ tarjetas
 function tarjetaUSA(u) {
   const e = ESP[u.esp], t = tengo(u.esp), h = !t && enTomo(u.k), rv = notaRevisar(u.k);
-  const tags = (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '');
+  const tags = tagPaquete(tengo(u.esp) ? u.esp : EN_TOMO.get(u.k) || '') + (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '');
   return `<div class="card ${t ? 'tengo' : h ? 'tengo otra' : 'falta'}" data-usa="${esc(u.k)}"><div class="cover">
     <img class="us" loading="lazy" src="${imgU(u)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(titUSA(u)))}}))">
     <div class="mini-es" title="${esc(e.n)}"><img loading="lazy" src="${imgE(e)}" alt=""></div>
@@ -231,6 +242,7 @@ function etiquetas(e) {
   let h = '';
   if (e.vertice) h += `<span class="tag v">Vértice ${e.vertice.replace('v', 'vol.')}${e.extra ? ' · extra' : ''}</span>`;
   if (e.propio === 'jr') h += '<span class="tag v">John Romita · tuyo</span>';
+  h += tagPaquete(e.c);
   if (e.grupos.includes('familia') && !e.grupos.includes('principal')) h += '<span class="tag f">familia</span>';
   if (e.grupos.includes('apariciones') && !e.grupos.includes('principal') && !e.grupos.includes('familia')) h += '<span class="tag a">aparición</span>';
   if (e.grupos.includes('espanol')) h += '<span class="tag e">hecho en España</span>';
@@ -401,7 +413,7 @@ function pintar() {
     base = Object.values(ESP).filter(e => e.grupos.includes('espanol'));
     total = base.length; hechos = base.filter(e => tengo(e.c)).length;
     grid.className = 'grouped';
-    html = `<p class="aviso">Historietas de Spider-Man hechas en España, sin equivalente americano. Ediciones Recreativas (ERSA) publicó en 1981-1982 tres libros de historieta de producción española, sin autores acreditados; un cuarto, «El escorpión», se anunció pero no llegó a salir (Tebeosfera).</p><div class="grid">${base.filter(e => pasaEstado(tengo(e.c))).map(tarjetaESP).join('')}</div>`;
+    html = `<p class="aviso">Historietas de Spider-Man hechas en España, sin equivalente americano. Ediciones Recreativas (ERSA) publicó en 1981-1982 tres libros de historieta de producción española, sin autores acreditados; un cuarto, «El escorpión», se anunció pero no llegó a salir (Tebeosfera).</p><div class="grid">${base.filter(e => pasaEstado(tengo(e.c))).map(tarjetaESP).join('')}</div>` + librosOtros();
     $('#contador').textContent = `Tienes ${hechos} de ${total}`;
     $('#mas').hidden = true;
   }
@@ -431,6 +443,7 @@ function fichaESP(c, desdeUsa) {
     (!u && todoUS(e)[0] ? `<figure><img src="${imgU(todoUS(e)[0])}" data-zoom alt=""><figcaption>USA · ${esc(titUSA(todoUS(e)[0]))}</figcaption></figure>` : '') +
     `</div><h2>${esc(e.n)}</h2><p class="sub">${etiquetas(e)}${esc(e.ed)}${e.fecha ? ' · ' + esc(e.fecha) : ''}</p>`;
   if (e.nota) h += `<p class="aviso">${esc(e.nota)}</p>`;
+  if (paquete(e.c)) h += `<p class="aviso">📦 Lo guardas en el paquete ${esc(paquete(e.c))}.</p>`;
   if (u && u.espV1) h += `<p class="aviso">Primera edición en España: ${esc(ESP[u.espV1].n)} (Vértice), que va aparte como extra. Aquí cuenta ${esc(e.n)}.</p>`;
   if (u && !t && enTomo(u.k)) h += `<p class="aviso">Este número americano ya ${esc(loTienesEn(u.k))}.</p>`;
   else if (!u && otraEd(e)) h += `<p class="aviso">Este cómic no lo tienes, pero todo lo que publica por primera vez ya lo tienes en otros tomos: ${esc([...new Set(e.usa.map(k => dondeLoTienes(k) || 'tu compendio'))].join(' · '))}.</p>`;
@@ -457,6 +470,14 @@ async function marcar(c) {
     const y = window.scrollY; pintar(); window.scrollTo(0, y);
     if ($('#detail').open) fichaESP(c, $('#detail').dataset.usa || null);
   } catch (e) { toast(e.message); }
+}
+
+// libros y otras cosas tuyas sobre Spider-Man que no son cómics (no salen en Universo Marvel)
+function librosOtros() {
+  const l = MARCA.otros || [];
+  if (!l.length) return '';
+  return `<h2 class="sec-otros">Libros sobre Spider-Man · ${l.length}</h2><div class="otros">` + l.map(x =>
+    `<div class="otro"><b>${esc(x.t)}</b><span>${esc([x.autor, x.ed].filter(Boolean).join(' · '))}</span>${x.nota ? `<small>${esc(x.nota)}</small>` : ''}${tagPaquete('otro:' + x.id)}</div>`).join('') + '</div>';
 }
 
 // ------------------------------------------------------------ eventos
