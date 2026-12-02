@@ -33,6 +33,11 @@ const otraEd = e => !tengo(e.c) && !['v1', 'v2'].includes(e.vertice) && e.usa.le
 // un cómic español es tuyo solo si lo tienes tú; si su contenido lo tienes en otro tomo se avisa con una etiqueta,
 // pero sigue saliendo en «Me falta» (para completar colecciones como Vértice, Bruguera o Forum)
 const cubiertoE = e => tengo(e.c);
+// en las listas solo van las primeras ediciones españolas de lo que salió en América, los Vértice, tus tomos,
+// las colecciones que quieres completas (Bruguera y Spiderman Vol.1 de Forum) y lo que ya tienes.
+// Las reediciones (Classic, Biblioteca Marvel, coleccionables…) solo salen si las tienes.
+const COMPLETAS = new Set(['Spiderman - Bruguera', 'Spiderman Vol.1 - Forum']);
+const enLista = e => e.usa.length > 0 || !!e.vertice || !!e.propio || COMPLETAS.has(e.colec) || tengo(e.c);
 const revisarE = e => e.usa.map(notaRevisar).filter(Boolean);
 // versión móvil (sin servidor): marcas guardadas en el teléfono y portadas directas de Universo Marvel
 const MOVIL = !!window.WOODY_MOVIL;
@@ -357,7 +362,7 @@ function pintar() {
       if (st.formato === 'esp') {
         const ks = new Set(base.map(u => u.k));
         // todos los comics espanoles que traen estos numeros, tambien las reediciones (Bruguera, Forum...)
-        const todos = Object.values(ESP).filter(e => (e.todo || []).some(k => ks.has(k))).sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
+        const todos = Object.values(ESP).filter(e => enLista(e) && (e.todo || []).some(k => ks.has(k))).sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
         const vis = todos.filter(e => pasaEstado(tengo(e.c)));
         total = todos.length; hechos = todos.filter(e => tengo(e.c)).length;
         const parte = vis.slice(0, st.limite); mostrados = parte.length;
@@ -430,7 +435,7 @@ function pintar() {
   } else if (st.vista === 'esp' || todoFecha) {
     // todos los comics espanoles del catalogo, tambien las reediciones (Bruguera, Forum...) que no estrenan ningun numero
     const delGrupo = e => [...e.usa, ...(e.todo || [])].some(k => USA_POR[k] && enGrupo(USA_POR[k]));
-    base = Object.values(ESP).filter(e => (delGrupo(e) || ((e.vertice || e.propio || e.grupos.includes('coleccion')) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
+    base = Object.values(ESP).filter(e => enLista(e) && (delGrupo(e) || ((e.vertice || e.propio || e.grupos.includes('coleccion')) && ['principal', 'todo'].includes(st.grupo))) && (!st.q || buscaESP(e)));
     total = base.length; hechos = base.filter(cubiertoE).length;
     const nOtra = base.filter(otraEd).length;
     const vis = base.filter(e => pasaEstado(cubiertoE(e)));
@@ -523,7 +528,7 @@ function pintar() {
   barra.hidden = !total;
   barra.firstElementChild.style.width = (total ? 100 * hechos / total : 0) + '%';
   grid.innerHTML = html || '<p class="empty">Nada que mostrar con estos filtros.</p>';
-  const nEsp = Object.values(ESP).filter(e => (e.usa.length || e.vertice || e.propio || (e.todo || []).length) && !cubiertoE(e)).length;
+  const nEsp = Object.values(ESP).filter(e => enLista(e) && !cubiertoE(e)).length;
   $('#espCount').textContent = nEsp || '';
   resumen();
 }
