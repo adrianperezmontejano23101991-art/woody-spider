@@ -292,11 +292,24 @@ function pintar() {
   let html = '', total = 0, hechos = 0, mostrados = 0, base = [];
   if (st.vista === 'usa') {
     base = st.q || st.serie === '*' ? CAT.usa.filter(u => enGrupo(u) && (!st.q || buscaUSA(u))) : deSerie(st.serie);
-    // varias series a la vez: por la fecha en que salieron en España (la que se ve en cada portada)
-    if (st.q || st.serie === '*') base = base.slice().sort((a, b) => fechaOrden(ESP[a.esp]) - fechaOrden(ESP[b.esp]) || a.o - b.o);
+    // varias series a la vez, o «Me falta» / «Lo tengo»: por la fecha en que salieron en España (la de cada portada),
+    // de lo más antiguo (Vértice) a lo último; una sola serie con «Todos» sigue el orden de sus números americanos
+    const porFecha = !!st.q || st.serie === '*' || st.estado !== 'todos';
+    if (porFecha) base = base.slice().sort((a, b) => fechaOrden(ESP[a.esp]) - fechaOrden(ESP[b.esp]) || a.o - b.o);
     if (st.sentido === 'desc') base.reverse();
     grid.className = 'grid';
-    if (st.formato === 'esp') {
+    if (st.formato === 'esp' && porFecha) {
+      // formato España por fecha: todos los cómics españoles de estos números (Vértice vol.1 incluido), del más antiguo al último
+      const sg = st.sentido === 'desc' ? -1 : 1;
+      const todos = [...new Set([...base.map(u => u.esp), ...base.filter(u => u.espV1).map(u => u.espV1)])].map(c => ESP[c])
+        .sort((a, b) => sg * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
+      const vis = todos.filter(e => pasaEstado(tengo(e.c)));
+      total = todos.length; hechos = todos.filter(e => tengo(e.c)).length;
+      const parte = vis.slice(0, st.limite); mostrados = parte.length;
+      html = parte.map(tarjetaESP).join('');
+      $('#contador').textContent = `Tienes ${hechos} de ${total} cómics españoles · te faltan ${total - hechos} · por fecha de salida en España`;
+      $('#mas').hidden = vis.length <= st.limite;
+    } else if (st.formato === 'esp') {
       // formato España: los cómics españoles que cubren esta serie, en el orden de los números USA
       const esps = [...new Set(base.map(u => u.esp))].map(c => ESP[c]);
       // en el orden de los números USA, repitiendo el cómic si vuelve a hacer falta más adelante
