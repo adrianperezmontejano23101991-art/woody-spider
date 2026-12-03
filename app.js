@@ -10,6 +10,29 @@ try { Object.assign(st, JSON.parse(localStorage.getItem('woodySpider') || '{}'),
 const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, editorial: st.editorial, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
 
 const tengo = c => !!MARCA.tengo[c];
+// precios de segunda mano de lo que te falta (Wallapop, todocoleccion, Vinted, Milanuncios), del día de la búsqueda
+let PRECIO = {};
+const precioDe = c => (PRECIO.items || {})[c];
+const eur = p => (Math.round(p * 100) / 100).toLocaleString('es-ES', {minimumFractionDigits: p % 1 ? 2 : 0, maximumFractionDigits: 2}) + ' €';
+function tagPrecio(c) {
+  const x = precioDe(c); if (!x || tengo(c)) return '';
+  if (x.s && x.s.length) return `<span class="tag pr" title="El más barato suelto (${esc(PRECIO.fecha || '')})">desde ${eur(x.s[0].p)}</span>`;
+  if (x.l && x.l.length) return `<span class="tag pr" title="Solo aparece dentro de un lote">en lote</span>`;
+  return '<span class="tag nada" title="No aparece en Wallapop, todocoleccion, Vinted ni Milanuncios">no está en ningún sitio</span>';
+}
+function bloquePrecio(e) {
+  const x = precioDe(e.c); let h = '';
+  const ser = (PRECIO.series || {})[e.colec];
+  if (x && !tengo(e.c)) {
+    const fila = a => `<li><b>${eur(a.p)}</b> · ${esc(a.w)} · <a href="${esc(a.u)}" target="_blank" rel="noopener">${esc(a.t)}</a></li>`;
+    h += `<h3 class="md-rel-title">A la venta <small>(búsqueda del ${esc(PRECIO.fecha || '')}, sin gastos de envío)</small></h3>`;
+    if (x.s && x.s.length) h += `<ul class="precios">${x.s.map(fila).join('')}</ul>`;
+    else if (!(x.l && x.l.length)) h += '<p class="aviso nada">No está en ningún sitio: no aparece en Wallapop, todocoleccion, Vinted ni Milanuncios.</p>';
+    if (x.l && x.l.length) h += `<p class="fine">${x.s && x.s.length ? 'También' : 'Solo'} sale dentro de ${x.l.length === 1 ? 'un lote' : 'estos lotes'}:</p><ul class="precios">${x.l.map(fila).join('')}</ul>`;
+  }
+  if (ser) h += `<p class="aviso">Colección completa a la venta por <b>${eur(ser.p)}</b> en ${esc(ser.w)}: <a href="${esc(ser.u)}" target="_blank" rel="noopener">${esc(ser.t)}</a>${ser.nota ? ' · ' + esc(ser.nota) : ''}</p>`;
+  return h;
+}
 // en qué paquete (caja) guardas cada cómic
 const paquete = c => (MARCA.paquete || {})[c] || '';
 const tagPaquete = c => paquete(c) ? `<span class="tag p" title="Lo guardas en el paquete ${esc(paquete(c))}">📦 ${esc(paquete(c))}</span>` : '';
@@ -130,6 +153,7 @@ const CLAVE_MARCAS = 'woodySpiderMarcas';
 function guardarLocal() { try { localStorage.setItem(CLAVE_MARCAS, JSON.stringify(MARCA)); } catch (e) { toast('No se pudo guardar en el móvil'); } }
 async function apiMovil(ruta, cuerpo) {
   if (ruta === '/api/catalogo') { const r = await fetch('catalogo.json'); return r.json(); }
+  if (ruta === '/api/precios') { const r = await fetch('precios.json').catch(() => null); return r && r.ok ? r.json() : {}; }
   if (ruta === '/api/marcas') {
     let m = null; try { m = JSON.parse(localStorage.getItem(CLAVE_MARCAS) || 'null'); } catch (e) {}
     // las marcas que vienen con la app (las del ordenador cuando se publicó)
@@ -173,7 +197,7 @@ async function api(ruta, cuerpo) {
 }
 
 async function iniciar() {
-  [CAT, MARCA] = await Promise.all([api('/api/catalogo'), api('/api/marcas')]);
+  [CAT, MARCA, PRECIO] = await Promise.all([api('/api/catalogo'), api('/api/marcas'), api('/api/precios').catch(() => ({}))]);
   ESP = CAT.esp;
   for (const u of CAT.usa) if (u.img_url && u.img_alt) ALT_IMG[u.img_url] = u.img_alt;
   for (const s of CAT.series) SERIE[s.id] = s;
@@ -314,7 +338,7 @@ function selector() {
 // ------------------------------------------------------------ tarjetas
 function tarjetaUSA(u, corto) {
   const e = ESP[u.esp], t = tengo(u.esp), h = !t && enTomo(u.k), rv = notaRevisar(u.k);
-  const tags = tagPaquete(tengo(u.esp) ? u.esp : EN_TOMO.get(u.k) || '') + (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '');
+  const tags = tagPaquete(tengo(u.esp) ? u.esp : EN_TOMO.get(u.k) || '') + (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '') + (cubiertoU(u) ? '' : tagPrecio(u.esp));
   return `<div class="card ${t ? 'tengo' : h ? 'tengo otra' : 'falta'}" data-usa="${esc(u.k)}"><div class="cover">
     <img class="us" loading="lazy" src="${imgU(u)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(titUSA(u)))}}))">
     <div class="mini-es" title="${esc(e.n)}"><img loading="lazy" src="${imgE(e)}" alt=""></div>
@@ -329,6 +353,7 @@ function etiquetas(e) {
   if (e.propio === 'jr') h += '<span class="tag v">John Romita · tuyo</span>';
   h += tagPaquete(e.c);
   if ((MARCA.retapado || {})[e.c]) h += `<span class="tag p" title="${esc(MARCA.retapado[e.c])}">retapado</span>`;
+  if ((MARCA.compra || {})[e.c] && tengo(e.c)) h += `<span class="tag c" title="${esc(MARCA.compra[e.c])}">🛒 compra</span>`;
   if (e.grupos.includes('familia') && !e.grupos.includes('principal')) h += '<span class="tag f">familia</span>';
   if (e.grupos.includes('apariciones') && !e.grupos.includes('principal') && !e.grupos.includes('familia')) h += '<span class="tag a">aparición</span>';
   if (e.grupos.includes('espanol')) h += '<span class="tag e">hecho en España</span>';
@@ -359,7 +384,7 @@ function tarjetaESP(e) {
     <img class="us" loading="lazy" src="${imgE(e)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(e.n))}}))">
     ${tira(todoUS(e), e)}
     <button class="marca${t ? ' on' : o ? ' on otra' : ''}" data-tengo="${esc(e.c)}" title="${t ? 'Lo tengo' : o ? 'Lo que trae ya lo tienes en otro tomo (pulsa para marcar este cómic)' : 'Marcar como que lo tengo'}">✓</button></div>
-    <h3 title="${esc(e.n)}">${esc(e.n)}</h3><p class="es">${etiquetas(e)}${o ? `<span class="tag o" title="${esc(e.usa.map(loTienesEn).join(' · '))}">ya ${esc(loTienesEn(e.usa[0]))}${e.usa.length > 1 ? '…' : ''}</span>` : ''}${rv.length ? `<span class="tag r" title="${esc(rv.join(' '))}">a revisar</span>` : ''}${esc(resumen)}</p><p class="meta">${esc(e.ed)}${e.fecha ? ' · ' + esc(e.fecha) : ''}</p></div>`;
+    <h3 title="${esc(e.n)}">${esc(e.n)}</h3><p class="es">${etiquetas(e)}${o ? `<span class="tag o" title="${esc(e.usa.map(loTienesEn).join(' · '))}">ya ${esc(loTienesEn(e.usa[0]))}${e.usa.length > 1 ? '…' : ''}</span>` : ''}${rv.length ? `<span class="tag r" title="${esc(rv.join(' '))}">a revisar</span>` : ''}${tagPrecio(e.c)}${esc(resumen)}</p><p class="meta">${esc(e.ed)}${e.fecha ? ' · ' + esc(e.fecha) : ''}</p></div>`;
 }
 
 // ------------------------------------------------------------ vistas
@@ -579,12 +604,14 @@ function fichaESP(c, desdeUsa) {
     `</div><h2>${esc(e.n)}</h2><p class="sub">${etiquetas(e)}${esc(e.ed)}${e.fecha ? ' · ' + esc(e.fecha) : ''}</p>`;
   if (e.nota) h += `<p class="aviso">${esc(e.nota)}</p>`;
   if (paquete(e.c)) h += `<p class="aviso">📦 Lo guardas en el paquete ${esc(paquete(e.c))}.</p>`;
+  if ((MARCA.compra || {})[e.c] && t) h += `<p class="aviso">🛒 ${esc(MARCA.compra[e.c])}. Cuenta como que lo tienes.</p>`;
   if (u && u.espV1) h += `<p class="aviso">Primera edición en España: ${esc(ESP[u.espV1].n)} (Vértice), que va aparte como extra. Aquí cuenta ${esc(e.n)}.</p>`;
   if (u && !t && enTomo(u.k)) h += `<p class="aviso">Este número americano ya ${esc(loTienesEn(u.k))}.</p>`;
   else if (!u && otraEd(e)) h += `<p class="aviso">Este cómic no lo tienes, pero todo lo que publica por primera vez ya lo tienes en otros tomos: ${esc([...new Set(e.usa.map(k => dondeLoTienes(k) || 'tu compendio'))].join(' · '))}.</p>`;
   for (const x of (u ? [u.k] : e.usa)) if (notaRevisar(x)) h += `<p class="aviso">A revisar · ${esc(titUSA(USA_POR[x]))}: ${esc(notaRevisar(x))}</p>`;
   h += `<div class="acciones"><button class="primary${t ? ' on' : ''}" data-tengo="${esc(c)}">${t ? '✓ Lo tengo' : 'Marcar: lo tengo'}</button><a href="${esc(e.ficha)}" target="_blank" rel="noopener"><button>Ficha española ↗</button></a>` +
     (u && u.ficha ? `<a href="${esc(u.ficha)}" target="_blank" rel="noopener"><button>Ficha USA ↗</button></a>` : '') + '</div>';
+  h += bloquePrecio(e);
   if (MARCA.whakoom && MARCA.whakoom[c]) h += `<p class="fine">En Whakoom: ${esc(MARCA.whakoom[c])}</p>`;
   if (u && u.resto.length) h += `<p class="aviso">Este número americano trae más historias, y alguna salió antes en otro sitio: ${u.resto.map(x => esc(ESP[x] ? ESP[x].n : x)).join(', ')}. Aquí cuenta la historia principal.</p>`;
   if (us.length) h += `<h3 class="md-rel-title">Es la primera edición española de ${us.length === 1 ? 'este número' : `estos ${us.length} números`} USA</h3><div class="lista-usa">` +
