@@ -82,3 +82,4 @@ dialog{background:#1e1819;border-color:#4a3a3b}
 .aviso.nada{background:#3d1f5c;color:#e2c4ff;border-color:#7a4bb0}
 ul.precios{margin:.3em 0 .8em;padding-left:1.2em;font-size:.92em}ul.precios li{margin:.25em 0}ul.precios a{color:inherit}
 .tag.c{background:#4a2a12;color:#ffc48a}
+details.faltas{margin:.4em 0 1em;padding:.6em .9em;border:1px solid #4a3a3a;border-radius:10px;background:#221a1a}details.faltas summary{cursor:pointer;font-weight:600}details.faltas ul{margin:.5em 0 0;padding-left:1.1em;font-size:.9em;line-height:1.45}details.faltas li{margin:.3em 0}
