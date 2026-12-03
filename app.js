@@ -122,11 +122,11 @@ function bloquesASM() {
   if (BLOQUES_ASM) return BLOQUES_ASM;
   const n = u => parseFloat(u.num) || 0;
   const de = id => CAT.usa.filter(u => u.serie === id);
-  const v1 = de('as1');
+  const v1 = conScarlet('as1', de('as1'));
   const tramo = (titulo, usa) => ({titulo, usa});
   const linea = [
     tramo('Amazing Fantasy #15 (1962) y #16–18 (1995-1996)', de('af15')),
-    tramo('Amazing Spider-Man Vol.1 #1–441 (1963-1998)', v1.filter(u => n(u) < 500)),
+    tramo('Amazing Spider-Man Vol.1 #1–441 (1963-1998) · con The Amazing Scarlet Spider #1–2', v1.filter(u => u.serie !== 'as1' || n(u) < 500)),
     tramo('Amazing Spider-Man Vol.2 #1–58 (1999-2003)', de('as2001')),
     tramo('Amazing Spider-Man Vol.1 #500–700 (2003-2013)', v1.filter(u => n(u) >= 500 && n(u) < 789)),
     tramo('Superior Spider-Man Vol.1 (2013-2014)', de('supsp1001')),
@@ -201,6 +201,7 @@ async function iniciar() {
   ESP = CAT.esp;
   for (const u of CAT.usa) if (u.img_url && u.img_alt) ALT_IMG[u.img_url] = u.img_alt;
   for (const s of CAT.series) SERIE[s.id] = s;
+  for (const id of Object.keys(SCARLET)) if (SERIE[id]) SERIE[id].familia = false;
   for (const x of CAT.colecciones || []) COLEC[x.t] = x;
   for (const u of CAT.usa) USA_POR[u.k] = u;
   if (!CAT.vertice[st.vol]) st.vol = 'v1';
@@ -228,6 +229,26 @@ function pasaEstado(ok) { return st.estado === 'todos' || (st.estado === 'tengo'
 //  · las series largas, juntando sus volúmenes (Spectacular con Peter Parker Spectacular, etc.)
 //  · todos los Annuals y especiales · las sagas y series cortas, cada una con su título · los números únicos
 const LARGA = 30;
+// La etapa «Scarlet Spider» (finales de 1995): durante unos meses cada título cambió de nombre y luego volvió.
+// Son parte de la colección principal: cada serie va dentro de su título, justo detrás del número tras el que salió.
+const SCARLET = {
+  ass1: ['as1', '408'],               // The Amazing Scarlet Spider #1-2, entre Amazing Spider-Man #408 y #409
+  specscarspider11: ['ppssp1134', '229'], // The Spectacular Scarlet Spider #1-2, entre Spectacular #229 y #230
+  scarspi11: ['spm1001', '63'],         // Scarlet Spider #1-2, entre Spider-Man #63 y #64
+  wss01: ['wspm1001', ''],              // Web of Scarlet Spider #1-4, al final de Web of Spider-Man
+  scarspiultd11: ['spunltd101', '10'],  // Scarlet Spider Unlimited, entre Spider-Man Unlimited #10 y #11
+};
+// mete los números de la etapa Scarlet dentro de la lista de su título
+function conScarlet(host, lista) {
+  for (const [id, [h, tras]] of Object.entries(SCARLET)) {
+    if (h !== host) continue;
+    const extra = CAT.usa.filter(u => u.serie === id); if (!extra.length) continue;
+    let i = tras ? lista.findIndex(u => u.serie === host && u.num === tras) : -1;
+    if (tras && i < 0) continue;
+    lista = i < 0 ? [...lista, ...extra] : [...lista.slice(0, i + 1), ...extra, ...lista.slice(i + 1)];
+  }
+  return lista;
+}
 const ALIAS_SERIE = {
   'Peter Parker Spectacular Spider-Man': 'Spectacular Spider-Man', 'Peter Parker: The Spectacular Spider-Man': 'Spectacular Spider-Man',
   'Peter Parker: Spider-Man': 'Spider-Man', 'Ultimate Comics: Spider-Man': 'Ultimate Spider-Man',
@@ -243,6 +264,7 @@ function categorias() {
   if (CATS) return CATS;
   const deS = {};
   for (const u of CAT.usa) (deS[u.serie] = deS[u.serie] || []).push(u);
+  for (const [, [h]] of Object.entries(SCARLET)) if (deS[h] && h !== 'as1') deS[h] = conScarlet(h, deS[h]);
   const linea = bloquesASM()[0].tramos.filter(t => t.usa.length);
   const enLinea = new Set(linea.flatMap(t => t.usa.map(u => u.serie)));
   const limpio = t => t.replace(/, The\b/, '');
@@ -252,7 +274,7 @@ function categorias() {
   for (const [g] of GRUPOS) {
     const porBase = new Map();
     for (const x of CAT.series) {
-      if (grupoDe(x) !== g || enLinea.has(x.id) || !deS[x.id]) continue;
+      if (grupoDe(x) !== g || enLinea.has(x.id) || !deS[x.id] || SCARLET[x.id]) continue;
       const k = baseTitulo(x.titulo);
       if (!porBase.has(k)) porBase.set(k, []);
       porBase.get(k).push(x);
