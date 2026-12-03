@@ -374,6 +374,9 @@ function tira(us, e) {
 const todoUS = e => (e.todo && e.todo.length ? e.todo : e.usa).map(k => USA_POR[k]).filter(Boolean);
 const corto = u => titUSA(u).replace(/ Vol\.\d+/, '');
 // colección a la que pertenece un cómic (para agrupar) y lo que te falta de ella: «5, 19–34, 36–38…»
+// pestañas de colección que tienes abiertas (siguen abiertas al marcar un cómic o volver a pintar)
+const ABIERTAS = new Set();
+document.addEventListener('toggle', ev => { const d = ev.target; if (d.classList && d.classList.contains('plegable')) d.open ? ABIERTAS.add(d.dataset.col) : ABIERTAS.delete(d.dataset.col); }, true);
 const claveFalta = e => e.vertice ? 'vertice-' + e.vertice : e.propio ? 'propio-' + e.propio : e.colec || claveCol(e);
 const nombreFalta = e => e.vertice ? NOMBRE_COMP[e.vertice] || nombreCol(e) : e.propio ? nombreCol(e) : e.colec ? e.colec.replace(/ - [^-]*$/, '') : nombreCol(e);
 function faltasDe(l) {
@@ -513,12 +516,13 @@ function pintar() {
       for (const e of base) { const k = claveFalta(e); if (!cols.has(k)) cols.set(k, {todos: [], vis: []}); cols.get(k).todos.push(e); }
       for (const e of lista) cols.get(claveFalta(e)).vis.push(e);
       const orden = [...cols.values()].filter(x => x.vis.length).map(x => ({...x, ini: Math.min(...x.todos.map(fechaOrden))})).sort((a, b) => s * (a.ini - b.ini));
+      // cada colección es una pestaña plegable: cerrada solo se ve el nombre; abierta, lo que falta y las portadas
       for (const x of orden) {
-        if (mostrados >= st.limite) break;
-        const vs = x.vis.slice().sort((a, b) => num(a) - num(b) || fechaOrden(a) - fechaOrden(b));
-        const parte = vs.slice(0, st.limite - mostrados); mostrados += parte.length;
-        const r = faltasDe(x.todos);
-        html += `<section class="grupo-col"><h2>${esc(nombreFalta(x.todos[0]))} <small>${esc(x.todos[0].ed)} · tienes ${x.todos.length - r.n} de ${x.todos.length}${r.n ? ` · te ${r.n === 1 ? 'falta' : 'faltan ' + r.n}: ${esc(r.txt)}` : ' · la tienes completa'}</small></h2><div class="grid">${parte.map(e => tarjetaESP(e)).join('')}</div></section>`;
+        const vs = x.vis.slice().sort((a, b) => (num(a) || 1e6) - (num(b) || 1e6) || fechaOrden(a) - fechaOrden(b));
+        mostrados += vs.length;
+        const r = faltasDe(x.todos), k = claveFalta(x.todos[0]);
+        html += `<details class="plegable" data-col="${esc(k)}"${ABIERTAS.has(k) ? ' open' : ''}><summary><b>${esc(nombreFalta(x.todos[0]))}</b> <small>${esc(x.todos[0].ed)} · tienes ${x.todos.length - r.n} de ${x.todos.length}${r.n ? ` · te ${r.n === 1 ? 'falta 1' : 'faltan ' + r.n}` : ' · completa'}</small></summary>` +
+          (r.n ? `<p class="faltan">Te ${r.n === 1 ? 'falta' : 'faltan'}: ${esc(r.txt)}</p>` : '') + `<div class="grid">${vs.map(e => tarjetaESP(e)).join('')}</div></details>`;
       }
     } else {
       // por colección: primero la línea de Amazing Spider-Man siguiendo la numeración americana, luego sus Annuals,
@@ -576,7 +580,7 @@ function pintar() {
       }
     }
     $('#contador').textContent = `${total} cómics españoles · tienes ${hechos} · te faltan ${total - hechos}${nOtra ? ` (de esos, ${nOtra} los tienes en otra edición)` : ''}`;
-    $('#mas').hidden = vis.length <= st.limite;
+    $('#mas').hidden = st.orden === 'fecha' || todoFecha || vis.length <= st.limite;
   } else if (st.vista === 'vertice') {
     base = (CAT.vertice[st.vol] || []).map(c => ESP[c]).filter(e => !st.q || buscaESP(e));
     if (st.sentido === 'desc') base.reverse();
