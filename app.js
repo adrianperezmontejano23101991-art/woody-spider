@@ -24,7 +24,7 @@ function bloquePrecio(e) {
   const x = precioDe(e.c); let h = '';
   const ser = (PRECIO.series || {})[e.colec];
   if (x && !tengo(e.c)) {
-    const fila = a => `<li><b>${eur(a.p)}</b> · ${esc(a.w)} · <a href="${esc(a.u)}" target="_blank" rel="noopener">${esc(a.t)}</a></li>`;
+    const fila = a => `<li><b>${eur(a.p)}</b> · ${esc(a.w)} · <a href="${esc(a.u)}" target="_blank" rel="noopener">${esc(a.t)}</a>${a.d ? ' <small class="duda">(el anuncio no dice el volumen: compruébalo)</small>' : ''}</li>`;
     h += `<h3 class="md-rel-title">A la venta <small>(búsqueda del ${esc(PRECIO.fecha || '')}, sin gastos de envío)</small></h3>`;
     if (x.s && x.s.length) h += `<ul class="precios">${x.s.map(fila).join('')}</ul>`;
     else if (!(x.l && x.l.length)) h += '<p class="aviso nada">No está en ningún sitio: no aparece en Wallapop, todocoleccion, Vinted ni Milanuncios.</p>';
