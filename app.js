@@ -373,24 +373,15 @@ function tira(us, e) {
 
 const todoUS = e => (e.todo && e.todo.length ? e.todo : e.usa).map(k => USA_POR[k]).filter(Boolean);
 const corto = u => titUSA(u).replace(/ Vol\.\d+/, '');
-// resumen por colección: «Spiderman Vol.1 · Forum — tienes 243 de 314 · te faltan: 5, 19–34…»
-function resumenFaltas(lista) {
-  const cols = new Map();
-  for (const e of lista) {
-    const k = e.vertice ? 'vertice-' + e.vertice : e.propio ? 'propio-' + e.propio : e.colec || claveCol(e);
-    if (!cols.has(k)) cols.set(k, {nombre: e.vertice ? NOMBRE_COMP[e.vertice] || nombreCol(e) : e.propio ? nombreCol(e) : e.colec ? e.colec.replace(/ - /, ' · ') : nombreCol(e) + ' · ' + e.ed, l: []});
-    cols.get(k).l.push(e);
-  }
-  const rangos = ns => { const r = []; for (let i = 0; i < ns.length; i++) { let j = i; while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++; r.push(i === j ? ns[i] : j === i + 1 ? ns[i] + ', ' + ns[j] : ns[i] + '–' + ns[j]); i = j; } return r.join(', '); };
-  const filas = [...cols.values()].map(x => {
-    const falta = x.l.filter(e => !cubiertoE(e)); if (!falta.length) return null;
-    const nums = [...new Set(falta.filter(e => /^\d+$/.test(e.num || '')).map(e => +e.num))].sort((a, b) => a - b);
-    const otros = falta.filter(e => !/^\d+$/.test(e.num || '')).map(e => e.num ? 'nº ' + e.num : e.n);
-    return {x, falta, txt: [nums.length ? rangos(nums) : '', ...otros].filter(Boolean).join(', '), ini: Math.min(...x.l.map(fechaOrden))};
-  }).filter(Boolean).sort((a, b) => a.ini - b.ini);
-  if (!filas.length) return '';
-  return `<details class="faltas" open><summary>Lo que te falta, por colección (${filas.length} ${filas.length === 1 ? 'colección' : 'colecciones'})</summary><ul>` +
-    filas.map(f => `<li><b>${esc(f.x.nombre)}</b> — tienes ${f.x.l.length - f.falta.length} de ${f.x.l.length} · te ${f.falta.length === 1 ? 'falta' : 'faltan ' + f.falta.length}: ${esc(f.txt)}</li>`).join('') + '</ul></details>';
+// colección a la que pertenece un cómic (para agrupar) y lo que te falta de ella: «5, 19–34, 36–38…»
+const claveFalta = e => e.vertice ? 'vertice-' + e.vertice : e.propio ? 'propio-' + e.propio : e.colec || claveCol(e);
+const nombreFalta = e => e.vertice ? NOMBRE_COMP[e.vertice] || nombreCol(e) : e.propio ? nombreCol(e) : e.colec ? e.colec.replace(/ - [^-]*$/, '') : nombreCol(e);
+function faltasDe(l) {
+  const falta = l.filter(e => !cubiertoE(e));
+  const nums = [...new Set(falta.filter(e => /^\d+$/.test(e.num || '')).map(e => +e.num))].sort((a, b) => a - b);
+  const r = []; for (let i = 0; i < nums.length; i++) { let j = i; while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++; r.push(i === j ? nums[i] : j === i + 1 ? nums[i] + ', ' + nums[j] : nums[i] + '–' + nums[j]); i = j; }
+  const otros = falta.filter(e => !/^\d+$/.test(e.num || '')).map(e => e.num ? 'nº ' + e.num : e.n);
+  return {n: falta.length, txt: [r.join(', '), ...otros].filter(Boolean).join(', ')};
 }
 
 function tarjetaESP(e) {
@@ -517,10 +508,18 @@ function pintar() {
     if (st.orden === 'fecha' || todoFecha) {
       // por fecha: todo mezclado como salía al quiosco; en el mismo mes, primero la rama principal
       const lista = vis.slice().sort((a, b) => s * (fechaOrden(a) - fechaOrden(b)) || rama(a) - rama(b) || nombreCol(a).localeCompare(nombreCol(b)) || num(a) - num(b));
-      // sin cortes por año (la fecha va en cada cómic); arriba, lo que te falta de cada colección
-      mostrados = Math.min(lista.length, st.limite);
-      if (st.estado !== 'tengo') html += resumenFaltas(base);
-      html += `<div class="grid">${lista.slice(0, st.limite).map(e => tarjetaESP(e)).join('')}</div>`;
+      // por colección, y las colecciones por la fecha en que empezaron; en cada una, lo que te falta y luego sus portadas
+      const cols = new Map();
+      for (const e of base) { const k = claveFalta(e); if (!cols.has(k)) cols.set(k, {todos: [], vis: []}); cols.get(k).todos.push(e); }
+      for (const e of lista) cols.get(claveFalta(e)).vis.push(e);
+      const orden = [...cols.values()].filter(x => x.vis.length).map(x => ({...x, ini: Math.min(...x.todos.map(fechaOrden))})).sort((a, b) => s * (a.ini - b.ini));
+      for (const x of orden) {
+        if (mostrados >= st.limite) break;
+        const vs = x.vis.slice().sort((a, b) => num(a) - num(b) || fechaOrden(a) - fechaOrden(b));
+        const parte = vs.slice(0, st.limite - mostrados); mostrados += parte.length;
+        const r = faltasDe(x.todos);
+        html += `<section class="grupo-col"><h2>${esc(nombreFalta(x.todos[0]))} <small>${esc(x.todos[0].ed)} · tienes ${x.todos.length - r.n} de ${x.todos.length}${r.n ? ` · te ${r.n === 1 ? 'falta' : 'faltan ' + r.n}: ${esc(r.txt)}` : ' · la tienes completa'}</small></h2><div class="grid">${parte.map(e => tarjetaESP(e)).join('')}</div></section>`;
+      }
     } else {
       // por colección: primero la línea de Amazing Spider-Man siguiendo la numeración americana, luego sus Annuals,
       // y después el resto de cómics agrupados por colección española (sin repetir los ya puestos)
