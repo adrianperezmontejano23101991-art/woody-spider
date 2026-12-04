@@ -5,19 +5,38 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const LOTE = 360;
 let CAT, MARCA = {tengo: {}}, USA_POR = {}, SERIE = {}, ESP = {}, PROPIO_POR_USA = {}, COLEC = {};
-const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'linea', vol: 'v1', colec: '', editorial: '', q: '', orden: 'fecha', sentido: 'asc', limite: LOTE};
+const st = {vista: 'usa', formato: 'usa', grupo: 'principal', estado: 'todos', serie: 'linea', vol: 'v1', colec: '', editorial: '', q: '', orden: 'fecha', sentido: 'asc', nivel: '', dorden: 'dif', limite: LOTE};
 try { Object.assign(st, JSON.parse(localStorage.getItem('woodySpider') || '{}'), {q: '', limite: LOTE}); } catch (e) {}
-const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, editorial: st.editorial, orden: st.orden, sentido: st.sentido})); } catch (e) {} };
+const recordar = () => { try { localStorage.setItem('woodySpider', JSON.stringify({vista: st.vista, formato: st.formato, grupo: st.grupo, estado: st.estado, serie: st.serie, vol: st.vol, colec: st.colec, editorial: st.editorial, orden: st.orden, sentido: st.sentido, nivel: st.nivel, dorden: st.dorden})); } catch (e) {} };
 
 const tengo = c => !!MARCA.tengo[c];
 // precios de segunda mano de lo que te falta (Wallapop, todocoleccion, Vinted, Milanuncios), del día de la búsqueda
 let PRECIO = {};
 const precioDe = c => (PRECIO.items || {})[c];
 const eur = p => (Math.round(p * 100) / 100).toLocaleString('es-ES', {minimumFractionDigits: p % 1 ? 2 : 0, maximumFractionDigits: 2}) + ' €';
+// dificultad de encontrarlo de segunda mano, según la búsqueda de precios (de más difícil a más fácil).
+// «Caro» es caro para su editorial: el más barato cuesta el doble de lo normal en ella, y al menos 10 €.
+const NIVELES = [['nada', 'No aparece en ningún sitio'], ['lote', 'Solo dentro de lotes'], ['uno', 'Un solo anuncio'], ['caro', 'Caro para su editorial'], ['facil', 'Fácil de encontrar']];
+let MEDIANA = {};
+function calcMedianas() {
+  const por = {}, todos = [];
+  for (const [c, x] of Object.entries(PRECIO.items || {})) if (x.s && x.s.length && ESP[c]) { (por[ESP[c].ed] = por[ESP[c].ed] || []).push(x.s[0].p); todos.push(x.s[0].p); }
+  const med = l => l.sort((a, b) => a - b)[l.length >> 1] || 0;
+  const general = med(todos); MEDIANA = {};
+  for (const [ed, l] of Object.entries(por)) MEDIANA[ed] = l.length >= 5 ? med(l) : general;
+}
+const caro = c => { const x = precioDe(c); return !!(x && x.s && x.s.length && ESP[c]) && x.s[0].p >= Math.max(10, 2 * (MEDIANA[ESP[c].ed] || 0)); };
+function nivel(c) {
+  const x = precioDe(c); if (!x || tengo(c)) return '';
+  if (!(x.s && x.s.length)) return x.l && x.l.length ? 'lote' : 'nada';
+  return x.s.length === 1 ? 'uno' : caro(c) ? 'caro' : 'facil';
+}
+const precioMin = c => { const x = precioDe(c) || {}; return x.s && x.s.length ? x.s[0].p : x.l && x.l.length ? x.l[0].p : null; };
 function tagPrecio(c) {
   const x = precioDe(c); if (!x || tengo(c)) return '';
-  if (x.s && x.s.length) return `<span class="tag pr" title="El más barato suelto (${esc(PRECIO.fecha || '')})">desde ${eur(x.s[0].p)}</span>`;
-  if (x.l && x.l.length) return `<span class="tag pr" title="Solo aparece dentro de un lote">en lote</span>`;
+  const n = nivel(c), k = caro(c) ? ' n-caro' : ' n-' + n;
+  if (x.s && x.s.length) return `<span class="tag pr${k}" title="El más barato suelto (${esc(PRECIO.fecha || '')})${n === 'uno' ? ' · solo hay un anuncio' : ''}${caro(c) ? ' · caro para su editorial' : ''}">${n === 'uno' ? '1 anuncio · ' : 'desde '}${eur(x.s[0].p)}</span>`;
+  if (x.l && x.l.length) return `<span class="tag pr n-lote" title="Solo aparece dentro de un lote">en lote</span>`;
   return '<span class="tag nada" title="No aparece en Wallapop, todocoleccion, Vinted ni Milanuncios">no está en ningún sitio</span>';
 }
 function bloquePrecio(e) {
@@ -198,7 +217,7 @@ async function api(ruta, cuerpo) {
 
 async function iniciar() {
   [CAT, MARCA, PRECIO] = await Promise.all([api('/api/catalogo'), api('/api/marcas'), api('/api/precios').catch(() => ({}))]);
-  ESP = CAT.esp;
+  ESP = CAT.esp; PRECIO = PRECIO || {};
   for (const u of CAT.usa) if (u.img_url && u.img_alt) ALT_IMG[u.img_url] = u.img_alt;
   for (const s of CAT.series) SERIE[s.id] = s;
   for (const id of Object.keys(SCARLET)) if (SERIE[id]) SERIE[id].familia = false;
@@ -208,7 +227,7 @@ async function iniciar() {
   if (!['fecha', 'coleccion', 'titulo'].includes(st.orden)) st.orden = 'fecha';
   calcularRama();
   separarVerticeV1();
-  recalcTomos();
+  recalcTomos(); calcMedianas();
   categorias();
   if (st.serie !== '*' && !CATP[st.serie]) st.serie = 'linea';
   if (window.WOODY_VERSION) { const f = [...document.querySelectorAll('#infoPanel .fine')].pop(); if (f) f.append(' Versión del ' + window.WOODY_VERSION + '.'); }
@@ -305,7 +324,7 @@ function chips() {
   const g = [...GRUPOS, ['todo', 'Todo']];
   $('#grupos').innerHTML = ['usa', 'esp'].includes(st.vista) ? g.map(([k, t]) => `<button class="chip${st.grupo === k ? ' on' : ''}" data-grupo="${k}">${t}</button>`).join('') : '';
   const e = [['todos', 'Todos'], ['falta', 'Me falta'], ['tengo', 'Lo tengo']];
-  $('#estados').innerHTML = e.map(([k, t]) => `<button class="chip${st.estado === k ? ' on' : ''}" data-estado="${k}">${t}</button>`).join('');
+  $('#estados').innerHTML = st.vista === 'dificil' ? '' : e.map(([k, t]) => `<button class="chip${st.estado === k ? ' on' : ''}" data-estado="${k}">${t}</button>`).join('');
 }
 
 const edColec = x => (ESP[x.c[0]] || {}).ed || 'Otras';
@@ -317,7 +336,9 @@ function selector() {
   // selector de colección española (Lista España): ver una colección entera y lo que te falta
   // editorial española: Vértice, Bruguera, Forum, Panini…; las colecciones de cada una, de la más antigua a la última
   const se = $('#editorial');
-  se.hidden = st.vista !== 'esp';
+  se.hidden = !['esp', 'dificil'].includes(st.vista);
+  $('#nivel').hidden = $('#dorden').hidden = st.vista !== 'dificil';
+  $('#dorden').value = st.dorden;
   if (!se.hidden) {
     const eds = {};
     for (const x of CAT.colecciones) { const ed = edColec(x); (eds[ed] = eds[ed] || []).push(x); }
@@ -358,10 +379,11 @@ function selector() {
 }
 
 // ------------------------------------------------------------ tarjetas
+const clDif = c => nivel(c) ? ' d-' + nivel(c) : '';
 function tarjetaUSA(u, corto) {
   const e = ESP[u.esp], t = tengo(u.esp), h = !t && enTomo(u.k), rv = notaRevisar(u.k);
   const tags = tagPaquete(tengo(u.esp) ? u.esp : EN_TOMO.get(u.k) || '') + (h ? `<span class="tag o" title="${esc(loTienesEn(u.k))}">${esc(loTienesEn(u.k))}</span>` : '') + (rv ? `<span class="tag r" title="${esc(rv)}">a revisar</span>` : '') + (cubiertoU(u) ? '' : tagPrecio(u.esp));
-  return `<div class="card ${t ? 'tengo' : h ? 'tengo otra' : 'falta'}" data-usa="${esc(u.k)}"><div class="cover">
+  return `<div class="card ${t ? 'tengo' : h ? 'tengo otra' : 'falta'}${cubiertoU(u) ? '' : clDif(u.esp)}" data-usa="${esc(u.k)}"><div class="cover">
     <img class="us" loading="lazy" src="${imgU(u)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(titUSA(u)))}}))">
     <div class="mini-es" title="${esc(e.n)}"><img loading="lazy" src="${imgE(e)}" alt=""></div>
     <button class="marca${t ? ' on' : h ? ' on otra' : ''}" data-tengo="${esc(u.esp)}" title="${t ? 'Lo tengo' : h ? 'Lo tienes en otra edición (pulsa para marcar este cómic español)' : 'Marcar como que lo tengo'}">✓</button></div>
@@ -416,7 +438,7 @@ function tarjetaESP(e) {
   const lista = l => l.slice(0, 4).map(corto).join(', ') + (l.length > 4 ? ` y ${l.length - 4} más` : '');
   const resumen = us.length ? 'Trae: ' + lista(us) + (re.length ? ` · reedita ${re.length}` : '')
     : re.length ? 'Reedita: ' + lista(re) : (e.nota || 'Sin correspondencia USA');
-  return `<div class="card ${t ? 'tengo' : o ? 'tengo otra' : 'falta'}" data-esp="${esc(e.c)}"><div class="cover">
+  return `<div class="card ${t ? 'tengo' : o ? 'tengo otra' : 'falta'}${clDif(e.c)}" data-esp="${esc(e.c)}"><div class="cover">
     <img class="us" loading="lazy" src="${imgE(e)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',textContent:${esc(JSON.stringify(e.n))}}))">
     ${tira(todoUS(e), e)}
     <button class="marca${t ? ' on' : o ? ' on otra' : ''}" data-tengo="${esc(e.c)}" title="${t ? 'Lo tengo' : o ? 'Lo que trae ya lo tienes en otro tomo (pulsa para marcar este cómic)' : 'Marcar como que lo tengo'}">✓</button></div>
@@ -603,6 +625,31 @@ function pintar() {
     }
     $('#contador').textContent = `${total} cómics españoles · tienes ${hechos} · te faltan ${total - hechos}${nOtra ? ` (de esos, ${nOtra} los tienes en otra edición)` : ''}`;
     $('#mas').hidden = st.orden === 'fecha' || todoFecha || vis.length <= st.limite;
+  } else if (st.vista === 'dificil') {
+    // lo que te falta, de más difícil a más fácil de encontrar de segunda mano
+    base = Object.values(ESP).filter(e => enLista(e) && !tengo(e.c) && nivel(e.c) && (!st.editorial || e.ed === st.editorial) && (!st.q || buscaESP(e)));
+    const es = (e, k) => k === 'caro' ? caro(e.c) : nivel(e.c) === k;
+    $('#nivel').innerHTML = `<option value="">Todas las dificultades · ${base.length}</option>` + NIVELES.map(([k, t]) => `<option value="${k}">${t} · ${base.filter(e => es(e, k)).length}</option>`).join('');
+    if (st.nivel && !NIVELES.some(([k]) => k === st.nivel)) st.nivel = '';
+    $('#nivel').value = st.nivel;
+    const vis = base.filter(e => !st.nivel || es(e, st.nivel));
+    const s = st.sentido === 'desc' ? -1 : 1;
+    const porFecha = (a, b) => s * (fechaOrden(a) - fechaOrden(b)) || nombreCol(a).localeCompare(nombreCol(b)) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0);
+    // por precio: sin precio (no aparece) al final
+    const porPrecio = sg => (a, b) => { const p = precioMin(a.c), q = precioMin(b.c); return p === null || q === null ? (p === null) - (q === null) : sg * (p - q) || porFecha(a, b); };
+    grid.className = 'grouped';
+    total = 0;   // sin barra de progreso: aquí todo te falta
+    let leyenda = `<p class="dif-ley">Color del borde: ${NIVELES.map(([k, t]) => `<b class="n-${k}">${t.toLowerCase()}</b>`).join(' · ')}. «Caro» es caro para su editorial: el más barato cuesta el doble de lo normal en ella y al menos 10 €. Búsqueda del ${esc(PRECIO.fecha || '')} en ${(PRECIO.webs || []).length} webs de segunda mano; lo que aún no se ha buscado no sale aquí.</p>`;
+    const bloque = (t, l) => { if (!l.length || mostrados >= st.limite) return ''; const p = l.slice(0, st.limite - mostrados); mostrados += p.length; return `<section class="grupo-col"><h2>${esc(t)} <small>${l.length} ${l.length === 1 ? 'cómic' : 'cómics'}</small></h2><div class="grid">${p.map(tarjetaESP).join('')}</div></section>`; };
+    if (st.dorden === 'dif') {
+      for (const [k, t] of NIVELES) leyenda += bloque(t, vis.filter(e => nivel(e.c) === k).sort(k === 'nada' ? porFecha : porPrecio(-1)));
+    } else {
+      const l = vis.slice().sort(st.dorden === 'caro' ? porPrecio(-1) : st.dorden === 'barato' ? porPrecio(1) : porFecha);
+      leyenda += bloque(st.dorden === 'caro' ? 'Del más caro al más barato' : st.dorden === 'barato' ? 'Del más barato al más caro' : 'Por fecha de salida en España', l);
+    }
+    html = leyenda;
+    $('#contador').textContent = `${vis.length} cómics que te faltan` + (st.editorial ? ' de ' + st.editorial : '') + ` · precios del ${PRECIO.fecha || ''}`;
+    $('#mas').hidden = vis.length <= st.limite;
   } else if (st.vista === 'vertice') {
     base = (CAT.vertice[st.vol] || []).map(c => ESP[c]).filter(e => !st.q || buscaESP(e));
     if (st.sentido === 'desc') base.reverse();
@@ -691,6 +738,8 @@ function enlazar() {
   $('#estados').addEventListener('click', e => { const b = e.target.closest('[data-estado]'); if (!b) return; st.estado = b.dataset.estado; st.limite = LOTE; pintar(); });
   $('#serie').addEventListener('change', e => { if (st.vista === 'vertice') st.vol = e.target.value; else st.serie = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#orden').addEventListener('change', e => { st.orden = e.target.value; st.limite = LOTE; pintar(); });
+  $('#nivel').addEventListener('change', e => { st.nivel = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
+  $('#dorden').addEventListener('change', e => { st.dorden = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#editorial').addEventListener('change', e => { st.editorial = e.target.value; st.colec = ''; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#coleccion').addEventListener('change', e => { st.colec = e.target.value; st.limite = LOTE; pintar(); window.scrollTo(0, 0); });
   $('#sentido').addEventListener('click', () => { st.sentido = st.sentido === 'desc' ? 'asc' : 'desc'; st.limite = LOTE; pintar(); });
