@@ -564,9 +564,10 @@ function pintar() {
       for (const x of orden) {
         const vs = x.vis.slice().sort((a, b) => (num(a) || 1e6) - (num(b) || 1e6) || fechaOrden(a) - fechaOrden(b));
         mostrados += vs.length;
-        const r = faltasDe(x.todos), k = claveFalta(x.todos[0]);
-        html += `<details class="plegable" data-col="${esc(k)}"${ABIERTAS.has(k) ? ' open' : ''}><summary><b>${esc(nombreFalta(x.todos[0]))}</b> <small>${esc(x.todos[0].ed)} · tienes ${x.todos.length - r.n} de ${x.todos.length}${r.n ? ` · te ${r.n === 1 ? 'falta 1' : 'faltan ' + r.n}` : ' · completa'}</small></summary>` +
-          (r.n ? `<p class="faltan">Te ${r.n === 1 ? 'falta' : 'faltan'}: ${esc(r.txt)}</p>` : '') + `<div class="grid">${vs.map(e => tarjetaESP(e)).join('')}</div></details>`;
+        const r = faltasDe(x.todos), k = claveFalta(x.todos[0]), ser = r.n && (PRECIO.series || {})[x.todos[0].colec];
+        html += `<details class="plegable" data-col="${esc(k)}"${ABIERTAS.has(k) ? ' open' : ''}><summary><b>${esc(nombreFalta(x.todos[0]))}</b> <small>${esc(x.todos[0].ed)} · tienes ${x.todos.length - r.n} de ${x.todos.length}${r.n ? ` · te ${r.n === 1 ? 'falta 1' : 'faltan ' + r.n}` : ' · completa'}${ser ? ` · <span class="tag n-serie">entera por ${eur(ser.p)}</span>` : ''}</small></summary>` +
+          (r.n ? `<p class="faltan">Te ${r.n === 1 ? 'falta' : 'faltan'}: ${esc(r.txt)}</p>` : '') +
+          (ser ? `<p class="fine">Colección entera a la venta por <b>${eur(ser.p)}</b> en ${esc(ser.w)}: <a href="${esc(ser.u)}" target="_blank" rel="noopener">${esc(ser.t)}</a>${ser.nota ? ' · ' + esc(ser.nota) : ''}</p>` : '') + `<div class="grid">${vs.map(e => tarjetaESP(e)).join('')}</div></details>`;
       }
     } else {
       // por colección: primero la línea de Amazing Spider-Man siguiendo la numeración americana, luego sus Annuals,

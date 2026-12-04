@@ -92,3 +92,4 @@ small.duda{color:#ffd98a}
 .tag.pr.n-lote{background:#4a1c1a;color:#ffb0aa}.tag.pr.n-uno{background:#4a2b12;color:#ffc08a}.tag.pr.n-caro{background:#4a3d0e;color:#ffe27a}
 .dif-ley b{font-weight:600}.dif-ley .n-nada{color:var(--n-nada)}.dif-ley .n-lote{color:var(--n-lote)}.dif-ley .n-uno{color:var(--n-uno)}.dif-ley .n-caro{color:var(--n-caro)}.dif-ley .n-facil{color:var(--n-facil)}
 .dif-ley{grid-column:1/-1;margin:4px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#221a1a;font-size:13px;line-height:1.5;color:#c9b8b0}
+.tag.n-serie{background:#173a4a;color:#9fdcff;font-weight:600}
